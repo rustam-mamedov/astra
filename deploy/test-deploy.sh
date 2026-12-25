@@ -90,9 +90,9 @@ new_case() {
   echo "$CASE"
 }
 
-deploy() { # deploy <sha>
+deploy() { # deploy <sha>; settings come from the case's astra.env, not from the caller's environment (CI sets both)
   RC=0
-  ASTRA_ROOT="$ROOT" STUB="$STUB" PATH="$T/bin:$PATH" \
+  env -u ASTRA_DOMAIN -u ASTRA_REGISTRY ASTRA_ROOT="$ROOT" STUB="$STUB" PATH="$T/bin:$PATH" \
     bash "$HERE/deploy.sh" "$1" < /dev/null > "$STUB/out" 2>&1 || RC=$?
 }
 
