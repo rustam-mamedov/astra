@@ -1,0 +1,10 @@
+ALTER TABLE "command_log" ADD COLUMN "fingerprint" text NOT NULL;--> statement-breakpoint
+ALTER TABLE "command_log" ADD COLUMN "outcome" text;--> statement-breakpoint
+ALTER TABLE "accounts" ADD CONSTRAINT "accounts_money_ck" CHECK ("accounts"."real_cash_micros" >= 0 and "accounts"."positions_value_micros" >= 0);--> statement-breakpoint
+ALTER TABLE "bots" ADD CONSTRAINT "bots_money_ck" CHECK ("bots"."peak_capital_micros" >= 0 and "bots"."pending_redemption_micros" >= 0 and "bots"."fees_paid_micros" >= 0 and "bots"."max_dd_usd_micros" >= 0);--> statement-breakpoint
+ALTER TABLE "budget_ledger" ADD CONSTRAINT "budget_ledger_amount_ck" CHECK ("budget_ledger"."amount_micros" >= 0);--> statement-breakpoint
+ALTER TABLE "command_log" ADD CONSTRAINT "command_log_outcome_ck" CHECK ("command_log"."outcome" is null or "command_log"."outcome" in ('ok', 'rejected', 'failed'));--> statement-breakpoint
+ALTER TABLE "markets" ADD CONSTRAINT "markets_tick_ck" CHECK ("markets"."tick_size_micros" > 0 and "markets"."tick_size_micros" < 1000000 and "markets"."min_order_size_micros" >= 0);--> statement-breakpoint
+ALTER TABLE "orders" ADD CONSTRAINT "orders_money_ck" CHECK ("orders"."price_micros" between 0 and 1000000 and "orders"."size_micros" >= 0 and "orders"."filled_micros" >= 0 and ("orders"."amount_micros" is null or "orders"."amount_micros" >= 0));--> statement-breakpoint
+ALTER TABLE "positions" ADD CONSTRAINT "positions_money_ck" CHECK ("positions"."shares_micros" >= 0 and "positions"."cost_basis_micros" >= 0 and ("positions"."payout_micros" is null or "positions"."payout_micros" >= 0));--> statement-breakpoint
+ALTER TABLE "trades" ADD CONSTRAINT "trades_money_ck" CHECK ("trades"."price_micros" between 0 and 1000000 and "trades"."shares_micros" >= 0 and "trades"."amount_micros" >= 0 and "trades"."fee_micros" >= 0);

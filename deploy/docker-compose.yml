@@ -1,0 +1,188 @@
+# Self-hosted stack, driven by deploy.sh (see deploy/README.md). Settings come from /opt/astra/astra.env
+# (astra.env.example); ASTRA_TAG, a git sha, selects the images. Secrets: /opt/astra/secrets (0700, files 0600), created
+# once by bootstrap-secrets.sh and mounted as docker secrets, never in the environment or in the images.
+name: astra
+
+x-backend: &backend
+  restart: unless-stopped
+  read_only: true # tini is PID 1 inside the image
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  networks: [internal]
+  environment: &backend-env
+    NODE_ENV: production
+    LOG_LEVEL: info
+    DATABASE_URL: postgres://astra@postgres:5432/astra
+    REDIS_URL: redis://redis:6379/0
+    # `on` also offers the demo strategies, which exist for the tests and the UI smoke.
+    DEMO_STRATEGIES: ${DEMO_STRATEGIES:-off}
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    shm_size: 1g
+    environment:
+      POSTGRES_USER: astra
+      POSTGRES_DB: astra
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_password
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-1GB}
+      - -c
+      - effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-3GB}
+      - -c
+      - work_mem=32MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - synchronous_commit=on
+      - -c
+      - max_connections=200
+      - -c
+      - wal_compression=on
+    secrets: [pg_password]
+    volumes: [pgdata:/var/lib/postgresql]
+    networks: [internal]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U astra -d astra]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8
+    restart: unless-stopped
+    command: [redis-server, /run/secrets/redis_conf]
+    secrets: [redis_conf]
+    volumes: [redisdata:/data]
+    networks: [internal]
+    healthcheck:
+      # Unauthenticated PING answers NOAUTH: enough to prove the server is up without exposing the password.
+      test: [CMD-SHELL, "redis-cli ping 2>&1 | grep -qE 'PONG|NOAUTH'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *backend
+    image: ${ASTRA_REGISTRY:?ASTRA_REGISTRY is required}/astra-migrate:${ASTRA_TAG:?ASTRA_TAG is required}
+    restart: "no"
+    command: [node, dist/main.migrate.js]
+    secrets: [astra_postgres_password]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *backend
+    image: ${ASTRA_REGISTRY:?ASTRA_REGISTRY is required}/astra-api:${ASTRA_TAG:?ASTRA_TAG is required}
+    command: [node, dist/main.api.js]
+    environment:
+      <<: *backend-env
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      API_PORT: "3000"
+      # Dual stack: Caddy reaches `api` over IPv6 first on `edge`.
+      API_HOST: "::"
+      PUBLIC_ORIGIN: https://${ASTRA_DOMAIN:?ASTRA_DOMAIN is required}
+      # Caddy's addresses on `edge` (IPv4 and IPv6): X-Forwarded-For is honoured only from them.
+      TRUST_PROXY: 172.30.0.0/24,fd30:a57a::/64
+    secrets: [astra_postgres_password, astra_redis_password, astra_admin_password_hash, astra_command_transit_key]
+    networks: [internal, edge]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test:
+        [CMD, node, -e, "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  engine:
+    <<: *backend
+    image: ${ASTRA_REGISTRY:?ASTRA_REGISTRY is required}/astra-engine:${ASTRA_TAG:?ASTRA_TAG is required}
+    command: [node, --max-semi-space-size=64, dist/main.engine.js]
+    # Graceful shutdown flushes the persister and releases the engine lock.
+    stop_grace_period: 20s
+    environment:
+      <<: *backend-env
+      VENUE_MODE: ${VENUE_MODE:-sim}
+      # The paper venue listens on 127.0.0.1 inside this container only.
+      PAPER_ENABLED: ${PAPER_ENABLED:-true}
+      POLYGON_RPC_URLS: ${POLYGON_RPC_URLS:-https://polygon-bor-rpc.publicnode.com,https://polygon.drpc.org}
+      JOURNAL_DIR: /var/lib/astra/journal
+    secrets: [astra_postgres_password, astra_redis_password, astra_command_transit_key, astra_master_key]
+    volumes: [journal:/var/lib/astra/journal]
+    # Outbound only (Polymarket, Polygon RPC, Binance); nothing is published.
+    networks: [internal, egress]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test:
+        [CMD, node, -e, "fetch('http://127.0.0.1:9464/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  caddy:
+    image: ${ASTRA_REGISTRY:?ASTRA_REGISTRY is required}/astra-caddy:${ASTRA_TAG:?ASTRA_TAG is required}
+    restart: unless-stopped
+    # uid 10001 (image), no capabilities, read-only root; state only in the two volumes below.
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    environment:
+      ASTRA_DOMAIN: ${ASTRA_DOMAIN:?ASTRA_DOMAIN is required}
+      # Space-separated CIDRs allowed to reach the site. Never empty: an empty list would deny everyone.
+      ALLOWED_IPS: ${ALLOWED_IPS:-0.0.0.0/0 ::/0}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    # Certificates and Caddy's state; owned by uid 10001 (created from the image).
+    volumes: [edge_data:/data, edge_config:/config]
+    networks: [edge]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      # Loopback-only health site in the Caddyfile (Caddy itself, not the upstream).
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:2080/]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+
+networks:
+  internal:
+    internal: true
+  egress: {}
+  # IPv6 too: without it docker-proxy forwards IPv6 clients from the gateway (172.30.0.1), so every IPv6
+  # visitor would share one IP (login rate limit, ALLOWED_IPS, logs). With it, ip6tables DNAT keeps the source.
+  edge:
+    enable_ipv6: true
+    ipam:
+      config: [{ subnet: 172.30.0.0/24 }, { subnet: "fd30:a57a::/64" }]
+
+volumes:
+  pgdata:
+  redisdata:
+  journal:
+  edge_data:
+  edge_config:
+
+secrets:
+  pg_password: { file: "${ASTRA_ROOT:-/opt/astra}/secrets/pg_password" }
+  redis_conf: { file: "${ASTRA_ROOT:-/opt/astra}/secrets/redis.conf" }
+  astra_postgres_password: { file: "${ASTRA_ROOT:-/opt/astra}/secrets/astra_postgres_password" }
+  astra_redis_password: { file: "${ASTRA_ROOT:-/opt/astra}/secrets/astra_redis_password" }
+  astra_admin_password_hash: { file: "${ASTRA_ROOT:-/opt/astra}/secrets/astra_admin_password_hash" }
+  astra_command_transit_key: { file: "${ASTRA_ROOT:-/opt/astra}/secrets/astra_command_transit_key" }
+  astra_master_key: { file: "${ASTRA_ROOT:-/opt/astra}/secrets/astra_master_key" }

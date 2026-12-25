@@ -1,0 +1,32 @@
+{
+  "data": [
+    {
+      "question_id": "0x1d925c6933062c2e38031293612d8680ffa097c5d3ba2f87a8ecc565bd47183e",
+      "condition_id": "0xa467b14d51f01b957109d9cbb1d6c124fab2a089d52ed8f471d23c2812e743b7",
+      "status": "posed",
+      "extended_review": false,
+      "was_disputed": false,
+      "new_version_q": true,
+      "proposed_price": "69",
+      "reproposed_price": "69",
+      "price": "69",
+      "transaction_hash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "log_index": "12",
+      "last_update_timestamp": "1751574957"
+    },
+    {
+      "condition_id": "0xf4d60c8f2487ea89b6ce70ad2b40829f168d7c47b344f9c6f95d7984d69202b5",
+      "status": "resolved",
+      "extended_review": false,
+      "was_disputed": false,
+      "new_version_q": false,
+      "transaction_hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "log_index": "917",
+      "last_update_timestamp": "2026-09-25T20:01:27Z",
+      "payouts": [1000000, 0],
+      "resolution_source": "reported",
+      "resolved_block": 94440898,
+      "resolved_at": "2026-09-25T20:01:27Z"
+    }
+  ]
+}

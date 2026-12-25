@@ -1,0 +1,102 @@
+#cloud-config
+# Example first boot of a server for the stack: Ubuntu 24.04 at any provider that accepts cloud-init user data. Creates
+# two users, hardens sshd, enables ufw and fail2ban, installs Docker and prepares /opt/astra. Replace the two public
+# keys marked REPLACE_ME before use.
+users:
+  # uid 1000 matches the `node` user inside the backend image, so 0600 secret files owned by deploy
+  # are readable when bind-mounted as docker secrets.
+  - name: deploy
+    uid: "1000"
+    shell: /bin/bash
+    groups: [docker]
+    lock_passwd: true
+    # Deploys only run non-interactive ssh / scp: no forwarding, no pty. Membership in `docker` makes this user
+    # root-equivalent on the host, so guard its key like a root key.
+    ssh_authorized_keys:
+      - restrict ssh-ed25519 REPLACE_ME deploy@example.com
+  - name: ops
+    uid: "1001"
+    shell: /bin/bash
+    groups: [sudo, docker]
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - ssh-ed25519 REPLACE_ME ops@example.com
+
+groups: [docker]
+
+disable_root: true
+ssh_pwauth: false
+package_update: true
+package_upgrade: true
+packages:
+  - ca-certificates
+  - curl
+  - gnupg
+  - ufw
+  - fail2ban
+  - chrony
+  - jq
+  - unattended-upgrades
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/10-astra.conf
+    permissions: "0644"
+    content: |
+      PermitRootLogin no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PubkeyAuthentication yes
+      AllowUsers ops deploy
+      X11Forwarding no
+      MaxAuthTries 3
+      Match User deploy
+        AllowTcpForwarding no
+        AllowAgentForwarding no
+        AllowStreamLocalForwarding no
+        PermitTunnel no
+        PermitTTY no
+  - path: /etc/sysctl.d/90-astra.conf
+    permissions: "0644"
+    content: |
+      net.core.somaxconn = 4096
+      net.ipv4.tcp_fastopen = 3
+      net.ipv4.tcp_slow_start_after_idle = 0
+      net.core.rmem_max = 16777216
+      net.core.wmem_max = 16777216
+      vm.overcommit_memory = 1
+  - path: /etc/fail2ban/jail.d/sshd.local
+    permissions: "0644"
+    content: |
+      [sshd]
+      enabled = true
+      maxretry = 5
+      bantime = 1h
+  - path: /etc/docker/daemon.json
+    permissions: "0644"
+    content: |
+      {
+        "log-driver": "local",
+        "log-opts": { "max-size": "50m", "max-file": "5" },
+        "live-restore": true
+      }
+
+runcmd:
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list
+  - apt-get update
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+  - systemctl enable --now docker chrony fail2ban
+  - sysctl --system
+  - ufw default deny incoming
+  - ufw default allow outgoing
+  - ufw allow 22/tcp
+  - ufw allow 80/tcp
+  - ufw allow 443/tcp
+  - ufw allow 443/udp
+  - ufw --force enable
+  - install -d -m 0755 -o deploy -g deploy /opt/astra
+  - install -d -m 0700 -o deploy -g deploy /opt/astra/secrets
+  - systemctl restart ssh

@@ -1,0 +1,33 @@
+node_modules
+dist
+build-bench
+*.tsbuildinfo
+.DS_Store
+
+# secrets — never commit
+.polymarket-account-*
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets/
+.astra-admin*
+coverage/
+test-results/
+playwright-report/
+*.log
+.deployed
+.journal/
+
+# Local editor and agent state
+.claude/
+
+# Results of the Polymarket probes (scripts/probes)
+probe-results/
+/recon-*.json
+/[0-9]*-*.json
+/probes/
+
+# Backtest data cache
+.backtest-cache/

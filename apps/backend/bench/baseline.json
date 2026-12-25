@@ -1,0 +1,37 @@
+{
+  "note": "EXECUTION_MODE=workers, ms; measured on an 8-vCPU AMD EPYC (Milan) cloud server; regenerate with pnpm bench:engine --write-baseline",
+  "segments": {
+    "ws_to_callbacks": {
+      "p50": 0.0275,
+      "p99": 0.1149
+    },
+    "strategy_callback": {
+      "p50": 0.0003,
+      "p99": 0.0573
+    },
+    "place_to_gate": {
+      "p50": 0.0194,
+      "p99": 0.0434
+    },
+    "gate_to_send": {
+      "p50": 0.8583,
+      "p99": 1.9205
+    },
+    "ack_to_event": {
+      "p50": 0.1038,
+      "p99": 0.383
+    },
+    "fill_to_accounting": {
+      "p50": 0.092,
+      "p99": 0.3373
+    },
+    "exchange_rtt": {
+      "p50": 40.7341,
+      "p99": 42.2819
+    },
+    "event_loop_delay": {
+      "p50": 0.0004,
+      "p99": 0.5002
+    }
+  }
+}

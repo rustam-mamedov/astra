@@ -1,0 +1,266 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "./shadcn.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@custom-variant dark (&:is(.dark *));
+/* Laptop widths: the wide tables tighten up instead of scrolling their last columns out of sight. Before `sized`, which wins. */
+@custom-variant laptop (@media (width < 1440px));
+/* Inside a table column the user has resized (DataTable): lifts the caps that keep an auto-sized column narrow. */
+@custom-variant sized (&:where([data-sized], [data-sized] *));
+
+/* Graphite design tokens. Light is the base, `.dark` on <html> overrides (dark is the default). */
+@theme inline {
+  --font-heading: var(--font-sans);
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-control: var(--control);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  /* Graphite extras */
+  --color-panel: var(--panel);
+  --color-thead: var(--thead);
+  --color-grid: var(--grid);
+  --color-row-line: var(--row-line);
+  --color-track: var(--track);
+  --color-seg-on: var(--seg-on);
+  --color-nav-active: var(--nav-active);
+  --color-hover: var(--hover);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-text-2: var(--text-2);
+  --color-secondary-text: var(--secondary-text);
+  --color-tertiary: var(--tertiary);
+  --color-faint: var(--faint);
+  --color-disabled: var(--disabled);
+  --color-gain: var(--gain);
+  --color-loss: var(--loss);
+  --color-loss-text: var(--loss-text);
+  --color-danger: var(--danger);
+  --color-warn: var(--warn);
+  --color-risk: var(--risk);
+  --color-config: var(--config);
+  --color-info: var(--info);
+  --color-gain-tint: var(--gain-tint);
+  --color-loss-tint: var(--loss-tint);
+  --color-warn-tint: var(--warn-tint);
+  --color-neutral-tint: var(--neutral-tint);
+  --color-risk-tint: var(--risk-tint);
+  --color-config-tint: var(--config-tint);
+  --color-info-tint: var(--info-tint);
+  --color-warn-bg: var(--warn-bg);
+  --color-warn-border: var(--warn-border);
+  --color-loss-bg: var(--loss-bg);
+  --color-loss-border: var(--loss-border);
+  --color-tip: var(--tip);
+  --color-log-bg: var(--log-bg);
+  --color-expand-bg: var(--expand-bg);
+  --color-json-str: var(--json-str);
+  --color-json-num: var(--json-num);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.2);
+  --radius-2xl: calc(var(--radius) * 1.4);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+  --radius: 0.625rem;
+
+  --background: #f3f3f5;
+  --panel: #fafafb;
+  --card: #ffffff;
+  --card-foreground: #18181b;
+  --popover: #ffffff;
+  --popover-foreground: #18181b;
+  --foreground: #18181b;
+  --primary: #18181b;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f6;
+  --secondary-foreground: #18181b;
+  --muted: #f4f4f6;
+  --muted-foreground: #62626b;
+  --accent: #f4f4f6;
+  --accent-foreground: #18181b;
+  --destructive: #c4282e;
+  --border: #e4e4e8;
+  --input: #e1e1e6;
+  /* Outline of an empty checkbox or radio: 3:1 against the card behind it. */
+  --control: #8e8e98;
+  --ring: #3d5bd9;
+
+  --thead: #f7f7f9;
+  --grid: #e7e7eb;
+  --row-line: #eeeef1;
+  --track: #ededf0;
+  --seg-on: #ffffff;
+  --nav-active: #ffffff;
+  --hover: #f4f4f6;
+  --line: #e1e1e6;
+  --line-strong: #d6d6dc;
+  --text-2: #3f3f46;
+  --secondary-text: #55555e;
+  --tertiary: #686872;
+  --faint: #8c8c95;
+  --disabled: #a1a1aa;
+
+  --gain: #146c36;
+  --loss: #c4282e;
+  --loss-text: #c4282e;
+  /* Fill of a destructive button, the same in both themes: white text on it needs a darker red than `--loss` in dark. */
+  --danger: #c4282e;
+  --warn: #8a5c00;
+  --risk: #a34a15;
+  --config: #7c3aed;
+  --info: #3d5bd9;
+  --gain-tint: rgba(22, 128, 63, 0.1);
+  --loss-tint: rgba(196, 40, 46, 0.08);
+  --warn-tint: rgba(154, 103, 0, 0.1);
+  --neutral-tint: rgba(24, 24, 27, 0.06);
+  --risk-tint: rgba(180, 83, 26, 0.1);
+  --config-tint: rgba(124, 58, 237, 0.08);
+  --info-tint: rgba(61, 91, 217, 0.08);
+  --warn-bg: #fff8eb;
+  --warn-border: #f1ddb0;
+  --loss-bg: #fdf0f0;
+  --loss-border: #f2c7c9;
+  --tip: #ffffff;
+  --log-bg: #fcfcfd;
+  --expand-bg: #f6f6f8;
+  --json-str: #16803f;
+  --json-num: #9a6700;
+
+  --chart-1: #2a78d6;
+  --chart-2: #00897b;
+  --chart-3: #b87400;
+  --chart-4: #7b5ce0;
+  --chart-5: #d4487c;
+}
+
+.dark {
+  --background: #0c0c0e;
+  --panel: #111113;
+  --card: #141417;
+  --card-foreground: #ededef;
+  --popover: #1c1c20;
+  --popover-foreground: #ededef;
+  --foreground: #ededef;
+  --primary: #ededef;
+  --primary-foreground: #0c0c0e;
+  --secondary: #1c1c20;
+  --secondary-foreground: #ededef;
+  --muted: #1c1c20;
+  --muted-foreground: #85858e;
+  --accent: #1f1f24;
+  --accent-foreground: #ededef;
+  --destructive: #f2555a;
+  --border: #1f1f23;
+  --input: #26262b;
+  --control: #66666f;
+  --ring: #7c9cff;
+
+  --thead: #121215;
+  --grid: #1d1d21;
+  --row-line: #1a1a1e;
+  --track: #1c1c20;
+  --seg-on: #2a2a30;
+  --nav-active: #1a1a1e;
+  --hover: #18181b;
+  --line: #26262b;
+  --line-strong: #2a2a30;
+  --text-2: #c8c8ce;
+  --secondary-text: #a0a0a8;
+  --tertiary: #7e7e87;
+  --faint: #6f6f78;
+  --disabled: #5e5e66;
+
+  --gain: #46c67a;
+  --loss: #f2555a;
+  --loss-text: #ff7a7e;
+  --warn: #f0b44c;
+  --risk: #f58a4e;
+  --config: #c49bff;
+  --info: #7c9cff;
+  --gain-tint: rgba(70, 198, 122, 0.1);
+  --loss-tint: rgba(242, 85, 90, 0.12);
+  --warn-tint: rgba(240, 180, 76, 0.1);
+  --neutral-tint: rgba(160, 160, 168, 0.1);
+  --risk-tint: rgba(245, 138, 78, 0.12);
+  --config-tint: rgba(196, 155, 255, 0.1);
+  --info-tint: rgba(124, 156, 255, 0.1);
+  --warn-bg: rgba(240, 180, 76, 0.07);
+  --warn-border: rgba(240, 180, 76, 0.24);
+  --loss-bg: rgba(242, 85, 90, 0.08);
+  --loss-border: rgba(242, 85, 90, 0.28);
+  --tip: #1c1c20;
+  --log-bg: #0f0f11;
+  --expand-bg: #17171a;
+  --json-str: #9fd8b4;
+  --json-num: #f0b44c;
+
+  /* categorical series (Compare): validated order, never cycled */
+  --chart-1: #5a82f0;
+  --chart-2: #1a9fa3;
+  --chart-3: #c98500;
+  --chart-4: #9085e9;
+  --chart-5: #d55181;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    font-feature-settings: "tnum" 1;
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    @apply bg-background text-foreground text-sm;
+  }
+  /* Amounts are typed, not stepped. */
+  input[type="number"] {
+    appearance: textfield;
+  }
+  input[type="number"]::-webkit-inner-spin-button {
+    appearance: none;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring/60;
+  }
+}
+
+@utility tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+@utility hatch {
+  background-image: repeating-linear-gradient(135deg, currentColor 0 2px, transparent 2px 5px);
+}

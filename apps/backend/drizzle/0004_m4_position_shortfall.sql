@@ -1,0 +1,2 @@
+ALTER TABLE "positions" DROP CONSTRAINT "positions_money_ck";--> statement-breakpoint
+ALTER TABLE "positions" ADD CONSTRAINT "positions_money_ck" CHECK ("positions"."payout_micros" is null or "positions"."payout_micros" >= 0);

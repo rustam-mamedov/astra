@@ -1,0 +1,36 @@
+{
+  "name": "@astra/shared",
+  "version": "0.0.0",
+  "description": "Contracts and decimal arithmetic shared by the Astra backend and web interface",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rustam-mamedov/astra.git",
+    "directory": "packages/shared"
+  },
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./src/index.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "fast-check": "^4.10.2",
+    "vitest": "^5.0.1"
+  },
+  "files": [
+    "dist"
+  ]
+}

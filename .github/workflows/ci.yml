@@ -1,0 +1,126 @@
+name: CI
+
+# Needs no secrets, so it runs the same on forks and on pull requests from forks.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the older run; every commit of main keeps its own.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    name: gitleaks (full history)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfLo "$tarball" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${tarball}"
+          echo "${GITLEAKS_SHA256}  ${tarball}" | sha256sum -c -
+          tar -xzf "$tarball" gitleaks
+          sudo mv gitleaks /usr/local/bin/
+      - name: Scan the full git history
+        run: gitleaks detect --source . --redact --no-banner -v
+
+  check:
+    name: format · lint · types · tests · build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Forbidden dependencies (Polymarket SDK, ethers)
+        run: ./scripts/check-forbidden-deps.sh
+      - name: Audit of production dependencies
+        run: pnpm audit --prod --audit-level high
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      # Unit, integration and end-to-end tests; postgres:18 and redis:8 start through testcontainers.
+      - run: pnpm test
+      - run: pnpm build
+
+  ui:
+    name: UI smoke (Playwright, simulated venue)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @astra/frontend exec playwright install --with-deps chromium
+      # The production build of the SPA against the real api and engine with a simulated exchange.
+      - run: pnpm --filter @astra/frontend e2e
+
+  bench:
+    name: engine benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Fails only when an absolute latency budget or the independence check is broken. A slower p99 than
+      # bench/baseline.json, which was measured on a dedicated server, is a warning. The report goes to the job summary.
+      - run: nproc && pnpm bench:engine --duration 20 --warmup 5 --indep 8
+
+  docker:
+    name: images and deploy scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ASTRA_REGISTRY: local
+      ASTRA_DOMAIN: astra.example.com
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Shell scripts pass shellcheck
+        run: shellcheck --severity=warning deploy/*.sh scripts/*.sh
+      - name: Build the images (never pushed from here)
+        run: ./deploy/build-images.sh
+      - name: Backend image starts without dev dependencies (exit 78 = invalid config) and carries its schema label
+        run: |
+          rc=0; docker run --rm "local/astra-api:$GITHUB_SHA" node dist/main.api.js || rc=$?
+          test "$rc" -eq 78
+          test "$(docker image inspect -f '{{index .Config.Labels "astra.schema"}}' "local/astra-engine:$GITHUB_SHA")" -ge 5
+      - name: Compose file is valid
+        run: ASTRA_TAG="$GITHUB_SHA" docker compose -f deploy/docker-compose.yml config -q
+      - name: Edge answers (internal paths, SPA fallback, redirect, foreign Host, allowlist)
+        run: ./deploy/test-edge.sh "local/astra-caddy:$GITHUB_SHA"
+      - name: deploy.sh rolls back and keeps its schema floor (docker stubbed)
+        run: ./deploy/test-deploy.sh

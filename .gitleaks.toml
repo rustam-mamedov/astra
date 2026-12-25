@@ -1,0 +1,10 @@
+# Extends the default ruleset; no allowlists.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "bare-64-char-token"
+description = "Bare 64-char alphanumeric token on its own line"
+regex = '''^\s*([A-Za-z0-9]{64})\s*$'''
+secretGroup = 1
+entropy = 4.5

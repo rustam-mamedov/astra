@@ -1,0 +1,119 @@
+name: Deploy
+
+# Opt-in and manual. It builds the images of a commit of main that passed CI, pushes them to the GHCR account of the
+# repository owner and runs deploy.sh on the owner's server over SSH. deploy/README.md has the setup.
+#
+# Every job is skipped until the repository variable DEPLOY_ENABLED is `true`. Forks inherit neither variables nor
+# secrets, so nothing is built or deployed from a fork or a fresh copy.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit sha on main (empty = head of main); an older one rolls back
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  images:
+    name: build and push images
+    if: vars.DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      # GitHub also serves commits of pull requests from forks by their sha: only main is trusted here.
+      - name: The commit is on main and passed CI
+        id: commit
+        env:
+          INPUT_SHA: ${{ inputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          sha="${INPUT_SHA:-$GITHUB_SHA}"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "sha must be a full 40-character commit sha"
+          status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$sha" --jq .status)"
+          [[ "$status" == identical || "$status" == behind ]] || fail "$sha is not on main"
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$sha&branch=main&event=push&status=success" --jq .total_count)"
+          [[ "$runs" -gt 0 ]] || fail "no successful CI run on main for $sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ steps.commit.outputs.sha }}
+          persist-credentials: false
+      - name: Build and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASTRA_SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          trap 'docker logout ghcr.io' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          ASTRA_REGISTRY="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" ./deploy/build-images.sh --push
+
+  deploy:
+    name: deploy
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    env:
+      SHA: ${{ needs.images.outputs.sha }}
+    steps:
+      - name: SSH setup
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          missing=()
+          for name in DEPLOY_HOST DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            [[ -n "${!name}" ]] || missing+=("$name")
+          done
+          [[ ${#missing[@]} -eq 0 ]] || { echo "::error::secrets are not set: ${missing[*]}"; exit 1; }
+          install -d -m 700 ~/.ssh
+          install -m 600 /dev/null ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host astra\n  HostName %s\n  User deploy\n  IdentityFile ~/.ssh/deploy_key\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n  ServerAliveInterval 15\n' \
+            "$DEPLOY_HOST" > ~/.ssh/config
+      - name: Check out the release
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.images.outputs.sha }}
+          path: release
+          persist-credentials: false
+          sparse-checkout: deploy
+      # deploy.sh comes from the head of main, not from the release: an older one could lack the rollback floor.
+      - name: Check out the current deploy.sh
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          path: current
+          persist-credentials: false
+          sparse-checkout: deploy
+      - name: Upload the release files
+        run: |
+          # shellcheck disable=SC2029 # SHA is meant to expand here
+          ssh astra "install -d -m 755 /opt/astra/releases/$SHA"
+          scp release/deploy/docker-compose.yml current/deploy/deploy.sh "astra:/opt/astra/releases/$SHA/"
+      - name: Deploy (rolls back by itself when a check fails)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # shellcheck disable=SC2029 # SHA is meant to expand here
+          printf '%s' "$GH_TOKEN" | ssh astra \
+            "install -m 755 /opt/astra/releases/$SHA/deploy.sh /opt/astra/deploy.sh && /opt/astra/deploy.sh $SHA $GITHUB_ACTOR"
+      - if: always()
+        run: rm -rf ~/.ssh

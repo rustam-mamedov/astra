@@ -1,0 +1,75 @@
+# The edge: TLS, security headers, the SPA and the proxy to the api. Domain from ASTRA_DOMAIN; IP allowlist from
+# ALLOWED_IPS (space-separated CIDRs; unset = everyone). An empty ALLOWED_IPS denies everyone, so compose always passes
+# a value.
+{
+	admin off
+	servers {
+		protocols h1 h2 h3
+	}
+}
+
+# Container healthcheck only: loopback, plain http, never reachable from outside.
+http://127.0.0.1:2080 {
+	bind 127.0.0.1
+	respond "ok" 200
+}
+
+# Plain HTTP: the site's own name redirects to HTTPS; any other Host — the bare IP, foreign names — gets the connection
+# closed instead of a redirect or an empty 200. ACME HTTP-01 challenges are answered before these routes.
+http://{$ASTRA_DOMAIN} {
+	header -Server
+	redir https://{host}{uri} 308
+}
+
+http:// {
+	abort
+}
+
+{$ASTRA_DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' wss://{$ASTRA_DOMAIN}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		-Server
+	}
+	encode zstd gzip
+
+	# `route` keeps the literal order below: by default Caddy runs `handle` before `respond`, which would
+	# let the SPA fallback answer the denied and internal paths.
+	route {
+		@denied not remote_ip {$ALLOWED_IPS:0.0.0.0/0 ::/0}
+		respond @denied 403
+
+		request_body {
+			max_size 100KB
+		}
+
+		# Service endpoints are internal only: health, readiness and metrics are never proxied.
+		@internal path /healthz /readyz /metrics /api/healthz /api/readyz /api/metrics /api/internal/*
+		respond @internal 404
+
+		handle /api/* {
+			reverse_proxy api:3000
+		}
+		handle /socket.io/* {
+			reverse_proxy api:3000
+		}
+		# Hashed build assets: cached forever; a missing one is a 404, never the SPA shell.
+		handle /assets/* {
+			root * /srv
+			header Cache-Control "public, max-age=31536000, immutable"
+			file_server
+		}
+		# SPA: every other path serves the file or the shell, always revalidated.
+		handle {
+			root * /srv
+			header Cache-Control "no-cache"
+			try_files {path} /index.html
+			file_server
+		}
+	}
+}

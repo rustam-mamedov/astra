@@ -1,0 +1,39 @@
+# Local development only: Postgres and Redis. The api and the engine run on the host with `pnpm dev:backend`.
+# The password below is a throwaway default for a container bound to 127.0.0.1; the self-hosted stack
+# (deploy/docker-compose.yml) generates its own.
+name: astra-dev
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: astra
+      POSTGRES_DB: astra
+      POSTGRES_PASSWORD: ${ASTRA_DEV_PG_PASSWORD:-astra-dev-only}
+    command: ["postgres", "-c", "synchronous_commit=on", "-c", "shared_buffers=256MB"]
+    ports:
+      - "127.0.0.1:${ASTRA_DEV_PG_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U astra -d astra"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:8
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    ports:
+      - "127.0.0.1:${ASTRA_DEV_REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:
+  redisdata:

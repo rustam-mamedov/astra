@@ -1,0 +1,24 @@
+# Build context = repo root (apps/backend/Dockerfile). Keep secrets and local state out of every image.
+**/.env
+**/.env.*
+!**/.env.example
+**/secrets/
+**/*.key
+**/*.pem
+**/.polymarket-account-*
+**/.astra-admin*
+**/.journal/
+**/.deployed
+
+# VCS, editors, local artifacts
+.git
+.github
+**/.DS_Store
+**/node_modules
+**/dist
+**/build-bench
+**/coverage
+**/test-results
+**/playwright-report
+**/*.log
+**/*.tsbuildinfo
