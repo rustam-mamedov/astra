@@ -9,3 +9,7 @@ allowBuilds:
   protobufjs: false
   ssh2: false
   unrs-resolver: true
+# Development tools that pin versions with published advisories; both work with the fixed ones.
+overrides:
+  "@esbuild-kit/core-utils>esbuild": ^0.25.12
+  "@swc/cli>minimatch": ^11.0.21
